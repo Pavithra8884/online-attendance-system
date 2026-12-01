@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>OAMS - Online Attendance System</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f0f4f8; margin: 0; padding: 20px; }
+  .box { max-width: 850px; margin: auto; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
+  .header { display: flex; justify-content: space-between; align-items: center; background: #1e3a8a; color: #fff; padding: 15px; border-radius: 6px; margin-bottom: 15px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 15px; }
+  .tab { padding: 8px 14px; border: none; border-radius: 4px; background: #e2e8f0; cursor: pointer; font-weight: bold; }
+  .tab.active { background: #2563eb; color: #fff; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  button { padding: 7px 12px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+  .blue { background: #2563eb; color: #fff; }
+  .gray { background: #e2e8f0; color: #1e293b; }
+  .green { background: #16a34a; color: #fff; }
+  input, select { padding: 7px; border: 1px solid #cbd5e1; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { padding: 9px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+  .pill { padding: 4px 10px; border-radius: 12px; font-size: 12px; background: #f1f5f9; margin-right: 3px; }
+  .pill.PRESENT { background: #16a34a; color: #fff; }
+  .pill.ABSENT { background: #dc2626; color: #fff; }
+  .pill.LATE { background: #d97706; color: #fff; }
+  .msg { padding: 10px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 4px; margin-top: 10px; color: #1e40af; font-weight: bold; display: none; }
+  .low { color: #dc2626; font-weight: bold; }
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="header">
+    <div><h2 style="margin:0;">OAMS Attendance System</h2><small>Offline Single-File App</small></div>
+    <button class="gray" onclick="exportCSV()">Export CSV</button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="openTab('t1', this)">1. Instructor Roll Call</button>
+    <button class="tab" onclick="openTab('t2', this)">2. Student Self Check-In</button>
+    <button class="tab" onclick="openTab('t3', this)">3. Admin & Logs</button>
+  </div>
+
+  <div id="t1" class="panel active">
+    <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <div>
+        <select id="course"><option>CS-101: Software Engineering</option><option>ENG-204: Management</option></select>
+        <input type="date" id="date">
+      </div>
+      <div>
+        <button class="gray" onclick="makePin()">Generate PIN</button>
+        <button class="gray" onclick="allPresent()">Mark All Present</button>
+        <button class="blue" onclick="saveRoll()">Submit & Notify</button>
+      </div>
+    </div>
+    <div id="pinBox" class="msg">Active Session PIN: <span id="pinText" style="font-size:18px;"></span></div>
+    <table><thead><tr><th>ID</th><th>Name</th><th>Attendance %</th><th>Status</th></tr></thead><tbody id="roster"></tbody></table>
+    <div id="saveMsg" class="msg"></div>
+  </div>
+
+  <div id="t2" class="panel">
+    <h3>Student Self Check-In</h3>
+    <select id="stuSelect"></select>
+    <input type="text" id="pinIn" maxlength="6" placeholder="Enter 6-digit PIN">
+    <button class="green" onclick="selfCheckIn()">Check In</button>
+    <div id="stuMsg" class="msg"></div>
+  </div>
+
+  <div id="t3" class="panel">
+    <h3>Add Attendee</h3>
+    <input type="text" id="addName" placeholder="Full Name">
+    <button class="blue" onclick="addPerson()">Add</button>
+    <h3>Attendance History</h3>
+    <table><thead><tr><th>Date</th><th>Course</th><th>Name</th><th>Status</th><th>Method</th></tr></thead><tbody id="logsTable"></tbody></table>
+  </div>
+</div>
+
+<script>
+  let users = JSON.parse(localStorage.getItem("oams_u")) || [
+    { id: "S01", name: "Aarav Sharma", total: 10, present: 9 },
+    { id: "S02", name: "Priya Nair", total: 10, present: 7 },
+    { id: "S03", name: "Rohan Verma", total: 10, present: 8 },
+    { id: "S04", name: "Ananya Iyer", total: 10, present: 10 }
+  ];
+  let logs = JSON.parse(localStorage.getItem("oams_l")) || [];
+  let statusMap = {}, activePin = "";
+  document.getElementById("date").valueAsDate = new Date();
+
+  function openTab(id, btn) {
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+    document.getElementById(id).classList.add("active");
+    btn.classList.add("active");
+    draw();
+  }
+
+  function draw() {
+    document.getElementById("roster").innerHTML = users.map(u => {
+      let st = statusMap[u.id] || "PRESENT"; statusMap[u.id] = st;
+      let pct = Math.round((u.present / u.total) * 100);
+      return `<tr><td>${u.id}</td><td>${u.name}</td><td class="${pct < 75 ? 'low' : ''}">${pct}%</td><td>
+        ${["PRESENT","ABSENT","LATE"].map(s => `<button class="pill ${st===s?s:''}" onclick="setSt('${u.id}','${s}')">${s}</button>`).join("")}
+      </td></tr>`;
+    }).join("");
+    document.getElementById("stuSelect").innerHTML = users.map(u => `<option value="${u.id}">${u.name} (${u.id})</option>`).join("");
+    document.getElementById("logsTable").innerHTML = logs.slice().reverse().map(l => `<tr><td>${l.d}</td><td>${l.c}</td><td>${l.n}</td><td>${l.s}</td><td>${l.m}</td></tr>`).join("");
+  }
+
+  function setSt(id, s) { statusMap[id] = s; draw(); }
+  function allPresent() { users.forEach(u => statusMap[u.id] = "PRESENT"); draw(); }
+  function makePin() {
+    activePin = String(Math.floor(100000 + Math.random() * 900000));
+    document.getElementById("pinText").textContent = activePin;
+    document.getElementById("pinBox").style.display = "block";
+  }
+
+  function saveRoll() {
+    let d = document.getElementById("date").value, c = document.getElementById("course").value, abs = 0;
+    users.forEach(u => {
+      let s = statusMap[u.id] || "PRESENT"; u.total++;
+      if (s !== "ABSENT") u.present++; else abs++;
+      logs.push({ d, c, n: u.name, s, m: "Manual" });
+    });
+    localStorage.setItem("oams_u", JSON.stringify(users));
+    localStorage.setItem("oams_l", JSON.stringify(logs));
+    let m = document.getElementById("saveMsg"); m.style.display = "block";
+    m.textContent = `Saved ${users.length} records! ${abs} absence alert(s) triggered.`;
+    draw();
+  }
+
+  function selfCheckIn() {
+    let pin = document.getElementById("pinIn").value.trim(), uid = document.getElementById("stuSelect").value;
+    let m = document.getElementById("stuMsg"); m.style.display = "block";
+    if (!activePin || pin !== activePin) { m.textContent = "Invalid PIN. Generate a PIN in Tab 1 first."; return; }
+    let u = users.find(x => x.id === uid); u.total++; u.present++;
+    logs.push({ d: document.getElementById("date").value, c: document.getElementById("course").value, n: u.name, s: "PRESENT", m: "Self PIN" });
+    localStorage.setItem("oams_u", JSON.stringify(users));
+    localStorage.setItem("oams_l", JSON.stringify(logs));
+    m.textContent = `Success! ${u.name} marked PRESENT.`;
+    draw();
+  }
+
+  function addPerson() {
+    let n = document.getElementById("addName").value.trim();
+    if (!n) return alert("Enter a name");
+    users.push({ id: "S0" + (users.length + 1), name: n, total: 1, present: 1 });
+    localStorage.setItem("oams_u", JSON.stringify(users));
+    document.getElementById("addName").value = "";
+    draw();
+  }
+
+  function exportCSV() {
+    if (!logs.length) return alert("No records to export yet.");
+    let csv = "data:text/csv;charset=utf-8," + ["Date,Course,Name,Status,Method", ...logs.map(l => `${l.d},${l.c},${l.n},${l.s},${l.m}`)].join("\n");
+    let a = document.createElement("a"); a.href = encodeURI(csv); a.download = "attendance.csv"; a.click();
+  }
+  draw();
+</script>
+</body>
+</html>
